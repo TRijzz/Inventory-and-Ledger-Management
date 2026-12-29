@@ -367,7 +367,9 @@ export default function InventoryPage() {
                     <td>{p.name}</td>
                     <td className="muted">{CATEGORY_LABEL[p.category]}</td>
                     <td className="muted">{p.category === 'gem' ? 'Gems' : p.company ? p.company.name : '-'}</td>
+                    <td>
                     <QuantityCell p={p} editable={editable} onUpdate={handleProductUpdate} />
+                    </td>
                     <td>
                       <StatusPill status={p.status} />
                     </td>
