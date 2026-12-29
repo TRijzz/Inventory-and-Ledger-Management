@@ -129,3 +129,30 @@ test('account with a voided entry excludes voided entry', () => {
   const calc = calculateBalance(party, entries);
   assert.deepStrictEqual(calc.closing, { amount: 1500, side: 'Dr' });
 });
+
+test('payment plan due logic: examples and rules', () => {
+  const { dueInfo } = require('../src/utils/ledger');
+  const customer = {
+    type: 'customer',
+    openingBalance: 0,
+    paymentPlan: { expectedAmount: 10000, frequency: 'weekly', startDate: '2026-09-01' },
+  };
+
+  const entries1 = [
+    { date: '2026-09-02', particulars: 'Goods', debit: 40000, credit: 0 },
+    { date: '2026-09-05', particulars: 'Cash', debit: 0, credit: 10000 },
+  ];
+  const r1 = dueInfo(customer, entries1, '2026-09-15');
+  assert.strictEqual(r1.outstanding, 10000);
+
+  const r2 = dueInfo(customer, entries1, '2026-09-29');
+  assert.strictEqual(r2.outstanding, 30000);
+
+  const entries2 = [
+    { date: '2026-09-02', particulars: 'Goods', debit: 40000, credit: 0 },
+    { date: '2026-09-05', particulars: 'Cash', debit: 0, credit: 10000 },
+    { date: '2026-09-26', particulars: 'Cash', debit: 0, credit: 25000 },
+  ];
+  const r3 = dueInfo(customer, entries2, '2026-09-29');
+  assert.strictEqual(r3.outstanding, 5000);
+});

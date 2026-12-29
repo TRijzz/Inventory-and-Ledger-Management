@@ -26,7 +26,7 @@ export default function NewProductPage() {
       </div>
       <section className="card" style={{ maxWidth: 760 }}>
         <h2>Product Info</h2>
-        <ProductForm mode="create" onSaved={(p) => router.push(`/inventory/${p._id}`)} />
+        <ProductForm mode="create" />
       </section>
     </>
   );

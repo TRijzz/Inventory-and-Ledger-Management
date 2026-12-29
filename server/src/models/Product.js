@@ -12,7 +12,7 @@ const productSchema = new mongoose.Schema(
     company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', default: null },
     quantity: { type: Number, default: 0, min: 0 },
     // Units in one sack. Wholesale orders are placed in sacks, stock is counted in units.
-    sackSize: { type: Number, default: 1, min: [1, 'Sack size must be at least 1'], validate: { validator: Number.isInteger, message: 'Sack size must be a whole number' } },
+    sackSize: { type: Number, default: 1, min: [1, 'Units per sack must be at least 1'], max: [10000, 'Units per sack cannot exceed 10,000'], validate: { validator: Number.isInteger, message: 'Units per sack must be a whole number' } },
     lowStockThreshold: { type: Number, default: DEFAULT_LOW_STOCK, min: 0 },
     wholesalePrice: { type: Number, default: 0, min: 0 },
     retailPrice: { type: Number, default: 0, min: 0 },

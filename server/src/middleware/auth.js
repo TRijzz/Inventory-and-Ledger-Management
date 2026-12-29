@@ -31,6 +31,9 @@ async function requireAuth(req, res, next) {
     const payload = jwt.verify(token, jwtSecret());
     const user = await User.findById(payload.sub);
     if (!user || !user.active) return res.status(401).json({ error: 'Account unavailable' });
+    if (user.passwordChangedAt && user.passwordChangedAt.getTime() > payload.iat * 1000) {
+      return res.status(401).json({ error: 'Password was changed, please sign in again' });
+    }
     req.user = user;
     next();
   } catch {

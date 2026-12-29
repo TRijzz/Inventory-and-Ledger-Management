@@ -79,7 +79,7 @@ async function seed() {
 
   const rows = [];
   for (const [productId, name, quantity, wholesalePrice, retailPrice] of GEMS) {
-    rows.push({ category: 'gem', productId, name, quantity, wholesalePrice, retailPrice, stackSize: STACK_SIZES[name] || 1 });
+    rows.push({ category: 'gem', productId, name, quantity, wholesalePrice, retailPrice, sackSize: STACK_SIZES[name] || 1 });
   }
   for (const [companyName, items] of Object.entries(NON_GEMS)) {
     for (const [productId, name, quantity, wholesalePrice, retailPrice] of items) {
@@ -91,7 +91,7 @@ async function seed() {
         quantity,
         wholesalePrice,
         retailPrice,
-        stackSize: STACK_SIZES[name] || 1,
+        sackSize: STACK_SIZES[name] || 1,
       });
     }
   }

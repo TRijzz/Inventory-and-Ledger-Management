@@ -126,9 +126,97 @@ function dueInfo(party, entries, today = nepalToday(), createdDate) {
   }
 
   const vendor = party.type === 'vendor';
+  const live = (entries || []).filter((e) => !e.voided).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const baseDate = createdDate || party.createdAt?.toISOString().slice(0, 10) || today;
+
+  // Check if party has a payment plan
+  const plan = party.paymentPlan;
+  if (plan && plan.expectedAmount > 0) {
+    const expectedAmount = plan.expectedAmount;
+    const frequency = plan.frequency || 'weekly';
+    const periodDays = frequency === 'monthly' ? 30 : 7;
+    const startDate = plan.startDate || baseDate;
+
+    const startNum = dayNumber(startDate);
+    const todayNum = dayNumber(today);
+
+    // Sum total payments received (Cash entries) since start date
+    const paidField = vendor ? 'debit' : 'credit';
+    let totalPaid = 0;
+    for (const e of live) {
+      if (e.particulars === 'Cash' && e.date >= startDate && (e[paidField] || 0) > 0) {
+        totalPaid += e[paidField];
+      }
+    }
+    totalPaid = round2(totalPaid);
+
+    // Calculate expected total for periods elapsed up to today
+    let expectedTotal = 0;
+    let oldestUnpaid = startDate;
+    let nextDueDate = dayString(startNum + periodDays);
+
+    if (todayNum >= startNum) {
+      const periodsElapsed = Math.floor((todayNum - startNum) / periodDays);
+      let remainingPaid = totalPaid;
+      let foundOldest = false;
+
+      for (let i = 0; i < periodsElapsed; i++) {
+        const periodStartNum = startNum + i * periodDays;
+        const periodEndNum = startNum + (i + 1) * periodDays;
+        const periodEndDate = dayString(periodEndNum);
+        const periodStartDate = dayString(periodStartNum);
+
+        expectedTotal = round2(expectedTotal + expectedAmount);
+
+        const covered = Math.min(expectedAmount, remainingPaid);
+        remainingPaid = round2(remainingPaid - covered);
+        const unpaidInPeriod = round2(expectedAmount - covered);
+
+        if (unpaidInPeriod > 0 && !foundOldest) {
+          oldestUnpaid = periodStartDate;
+          foundOldest = true;
+        }
+        nextDueDate = periodEndDate;
+      }
+    }
+
+    let outstanding = round2(expectedTotal - totalPaid);
+    const closingLimit = Math.abs(calc.signedClosing);
+    outstanding = Math.max(0, Math.min(outstanding, closingLimit));
+
+    if (outstanding <= 0) {
+      return { status: 'clear', outstanding: 0, oldestUnpaid: startDate, dueDate: nextDueDate };
+    }
+
+    let isOverdue = false;
+    if (todayNum >= startNum) {
+      const periodsElapsed = Math.floor((todayNum - startNum) / periodDays);
+      let rem = totalPaid;
+      for (let i = 0; i < periodsElapsed; i++) {
+        const periodEndNum = startNum + (i + 1) * periodDays;
+        const covered = Math.min(expectedAmount, rem);
+        rem = round2(rem - covered);
+        const unpaid = round2(expectedAmount - covered);
+        if (unpaid > 0 && todayNum >= periodEndNum) {
+          isOverdue = true;
+          break;
+        }
+      }
+    }
+
+    const status = isOverdue ? 'overdue' : 'due';
+    return {
+      status,
+      outstanding,
+      oldestUnpaid: oldestUnpaid || startDate,
+      dueDate: nextDueDate,
+      days: 0,
+    };
+  }
+
+  // Fallback to creditDays logic
   const owed = vendor ? 'credit' : 'debit';
   const paid = vendor ? 'debit' : 'credit';
-  const live = entries.filter((e) => !e.voided).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
   const items = [];
   let payments = 0;
@@ -139,7 +227,7 @@ function dueInfo(party, entries, today = nepalToday(), createdDate) {
   const onOwedSide = vendor ? (openingSide === 'cr') : (openingSide === 'dr');
   if (openingAmount !== 0) {
     if (onOwedSide) {
-      let date = createdDate || today;
+      let date = baseDate;
       if (live.length && live[0].date < date) date = live[0].date;
       items.push({ date, amount: openingAmount });
     } else {
@@ -166,13 +254,14 @@ function dueInfo(party, entries, today = nepalToday(), createdDate) {
   outstanding = round2(outstanding);
   if (outstanding <= 0) {
     outstanding = Math.abs(calc.signedClosing);
-    if (!oldest) oldest = createdDate || today;
+    if (!oldest) oldest = baseDate;
   }
+  outstanding = Math.min(outstanding, Math.abs(calc.signedClosing));
 
   const creditDays = Number.isFinite(party.creditDays) ? party.creditDays : 30;
-  const dueDate = dayString(dayNumber(oldest || createdDate || today) + creditDays);
+  const dueDate = dayString(dayNumber(oldest || baseDate) + creditDays);
   const late = dayNumber(today) - dayNumber(dueDate);
-  return { status: late > 0 ? 'overdue' : 'due', outstanding, oldestUnpaid: oldest || createdDate || today, dueDate, days: Math.abs(late) };
+  return { status: late > 0 ? 'overdue' : 'due', outstanding, oldestUnpaid: oldest || baseDate, dueDate, days: Math.abs(late) };
 }
 
 module.exports = { round2, signedOpening, describeBalance, calculateBalance, buildStatement, dueInfo, nepalToday };

@@ -89,11 +89,19 @@ router.post('/import', requireRole('admin', 'manager'), async (req, res) => {
     if (!name) { fail('name is required'); continue; }
     const nums = {};
     let bad = false;
-    for (const [field, fallback] of [['quantity', 0], ['lowStockThreshold', defaultLow], ['stackSize', 1], ['wholesalePrice', 0], ['retailPrice', 0]]) {
-      const raw = r[field] === undefined || r[field] === '' || r[field] === null ? fallback : Number(r[field]);
-      const whole = field === 'quantity' || field === 'lowStockThreshold' || field === 'stackSize';
-      if (!Number.isFinite(raw) || raw < (field === 'stackSize' ? 1 : 0) || (whole && !Number.isInteger(raw))) { fail(`${field} must be ${whole ? 'a whole number' : 'a number'}, ${field === 'stackSize' ? '1' : '0'} or more`); bad = true; break; }
-      nums[field] = raw;
+    for (const [field, fallback] of [['quantity', 0], ['lowStockThreshold', defaultLow], ['sackSize', 1], ['stackSize', 1], ['wholesalePrice', 0], ['retailPrice', 0]]) {
+      if (field === 'stackSize' && r.sackSize !== undefined) continue; // handle sackSize/stackSize preference
+      const targetField = field === 'stackSize' ? 'sackSize' : field;
+      const valRaw = field === 'stackSize' ? (r.sackSize !== undefined ? r.sackSize : r.stackSize) : r[field];
+      const raw = valRaw === undefined || valRaw === '' || valRaw === null ? fallback : Number(valRaw);
+      const whole = field === 'quantity' || field === 'lowStockThreshold' || field === 'sackSize' || field === 'stackSize';
+      const minVal = field === 'sackSize' || field === 'stackSize' ? 1 : 0;
+      if (!Number.isFinite(raw) || raw < minVal || (whole && !Number.isInteger(raw)) || (field === 'sackSize' && raw > 10000)) {
+        fail(`${targetField} must be ${whole ? 'a whole number' : 'a number'}, ${minVal} or more${field === 'sackSize' ? ' (max 10,000)' : ''}`);
+        bad = true;
+        break;
+      }
+      nums[targetField] = raw;
     }
     if (bad) continue;
 
@@ -156,7 +164,7 @@ router.post('/import', requireRole('admin', 'manager'), async (req, res) => {
       company: c.category === 'non_gem' ? companyByName.get(c.companyName.toLowerCase())._id : undefined,
       quantity: c.quantity,
       lowStockThreshold: c.lowStockThreshold,
-      stackSize: c.stackSize,
+      sackSize: c.sackSize,
       wholesalePrice: c.wholesalePrice,
       retailPrice: c.retailPrice,
     }))
@@ -192,10 +200,11 @@ function readProductBody(body) {
   if (body.productId !== undefined) out.productId = typeof body.productId === 'string' ? body.productId.trim() : body.productId;
   if (body.company !== undefined) out.company = body.company || null;
   if (body.imageUrl !== undefined) out.imageUrl = body.imageUrl;
-  if (body.stackSize !== undefined) {
-    const n = toNumber(body.stackSize === '' ? 1 : body.stackSize);
-    if (!Number.isInteger(n) || n < 1) errors.push('Stack size must be a whole number, 1 or more');
-    out.stackSize = n;
+  const rawSack = body.sackSize !== undefined ? body.sackSize : body.stackSize;
+  if (rawSack !== undefined) {
+    const n = toNumber(rawSack === '' ? 1 : rawSack);
+    if (!Number.isInteger(n) || n < 1 || n > 10000) errors.push('Units per sack must be a whole number between 1 and 10,000');
+    out.sackSize = n;
   }
   for (const field of ['quantity', 'lowStockThreshold', 'wholesalePrice', 'retailPrice']) {
     if (body[field] !== undefined) {
@@ -239,7 +248,7 @@ router.put('/:id', requireRole('admin', 'manager'), async (req, res) => {
   if (errors.length) return res.status(400).json({ error: errors[0], errors });
   const product = await Product.findById(req.params.id);
   if (!product) return res.status(404).json({ error: 'Product not found' });
-  for (const key of ['name', 'productId', 'company', 'imageUrl', 'lowStockThreshold', 'stackSize']) {
+  for (const key of ['name', 'productId', 'company', 'imageUrl', 'lowStockThreshold', 'sackSize']) {
     if (data[key] !== undefined) product[key] = data[key];
   }
   await product.save();

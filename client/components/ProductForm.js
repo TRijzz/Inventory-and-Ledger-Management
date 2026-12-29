@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { Alert } from '@/components/ui';
 import { useSettings } from '@/components/AppShell';
@@ -9,6 +9,7 @@ import { useSettings } from '@/components/AppShell';
 // to the stock and price sections so every change is audited.
 export default function ProductForm({ mode, initial, onSaved, readOnly = false }) {
   const { settings } = useSettings();
+  const pidRef = useRef(null);
   const [companies, setCompanies] = useState([]);
   const [form, setForm] = useState({
     category: 'gem',
@@ -16,19 +17,22 @@ export default function ProductForm({ mode, initial, onSaved, readOnly = false }
     name: '',
     quantity: 0,
     lowStockThreshold: settings.defaultLowStock ?? 12,
-    sackSize: 1,
+    sackSize: (initial && (initial.sackSize ?? initial.stackSize)) ?? 1,
     wholesalePrice: '',
     retailPrice: '',
     ...(initial || {}),
+    sackSize: (initial && (initial.sackSize ?? initial.stackSize)) ?? 1,
     // The API returns a populated company object; the form needs just its id.
     company: (initial && initial.company && (initial.company._id || initial.company)) || '',
   });
   const [newCompany, setNewCompany] = useState('');
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const [successMsg, setSuccessMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => {
     setSaved(false);
+    setSuccessMsg('');
     setForm((f) => ({ ...f, [k]: e.target.value }));
   };
 
@@ -56,23 +60,40 @@ export default function ProductForm({ mode, initial, onSaved, readOnly = false }
     e.preventDefault();
     setBusy(true);
     setError('');
+    setSuccessMsg('');
     const body = {
       category: form.category,
       productId: form.productId,
       name: form.name,
       company: isGem ? null : form.company,
-      lowStockThreshold: form.lowStockThreshold,
-      sackSize: form.sackSize === '' ? 1 : form.sackSize,
+      lowStockThreshold: form.lowStockThreshold === '' ? (settings.defaultLowStock ?? 12) : Number(form.lowStockThreshold),
+      sackSize: form.sackSize === '' ? 1 : Number(form.sackSize),
     };
     if (mode === 'create') {
-      body.quantity = form.quantity;
-      body.wholesalePrice = form.wholesalePrice || 0;
-      body.retailPrice = form.retailPrice || 0;
+      body.quantity = form.quantity === '' ? 0 : Number(form.quantity);
+      body.wholesalePrice = form.wholesalePrice === '' ? 0 : Number(form.wholesalePrice);
+      body.retailPrice = form.retailPrice === '' ? 0 : Number(form.retailPrice);
     }
     try {
       const path = mode === 'create' ? '/products' : `/products/${initial._id}`;
       const { product } = await api(path, { method: mode === 'create' ? 'POST' : 'PUT', body });
       setSaved(true);
+      if (mode === 'create') {
+        setSuccessMsg(`Product ‘${product.name}’${product.productId ? ` (${product.productId})` : ''} added`);
+        setForm((f) => ({
+          ...f,
+          productId: '',
+          name: '',
+          quantity: 0,
+          lowStockThreshold: settings.defaultLowStock ?? 12,
+          sackSize: 1,
+          wholesalePrice: '',
+          retailPrice: '',
+        }));
+        pidRef.current?.focus();
+      } else {
+        setSuccessMsg('Saved.');
+      }
       onSaved && onSaved(product);
     } catch (err) {
       setError(err.message);
@@ -84,7 +105,7 @@ export default function ProductForm({ mode, initial, onSaved, readOnly = false }
   return (
     <form onSubmit={submit}>
       <Alert>{error}</Alert>
-      <Alert kind="ok">{saved ? 'Saved.' : ''}</Alert>
+      <Alert kind="ok">{successMsg}</Alert>
 
       {mode === 'create' && (
         <div className="field">
@@ -112,7 +133,7 @@ export default function ProductForm({ mode, initial, onSaved, readOnly = false }
       <div className="grid-2">
         <div className="field">
           <label htmlFor="pid">Product ID {isGem ? '' : '(optional)'}</label>
-          <input id="pid" required={isGem} disabled={locked} value={form.productId || ''} onChange={set('productId')} />
+          <input id="pid" ref={pidRef} required={isGem} disabled={locked} value={form.productId || ''} onChange={set('productId')} />
           <div className="hint">{isGem ? 'Required and unique across all products.' : 'Leave blank if this item is identified by name.'}</div>
         </div>
         <div className="field">
@@ -163,7 +184,7 @@ export default function ProductForm({ mode, initial, onSaved, readOnly = false }
           </div>
           <div className="field" style={{ maxWidth: 360 }}>
             <label htmlFor="sack">Units per sack</label>
-            <input id="sack" type="number" min="1" step="1" value={form.sackSize} onChange={set('sackSize')} />
+            <input id="sack" type="number" min="1" max="10000" step="1" value={form.sackSize} onChange={set('sackSize')} />
             <div className="hint">Orders are placed in sacks. Receiving an order adds sacks × this number to stock. Use 1 if you count in single units.</div>
           </div>
           <div className="grid-2">
@@ -187,7 +208,7 @@ export default function ProductForm({ mode, initial, onSaved, readOnly = false }
           </div>
           <div className="field">
             <label htmlFor="sack">Units per sack</label>
-            <input id="sack" type="number" min="1" step="1" disabled={locked} value={form.sackSize} onChange={set('sackSize')} />
+            <input id="sack" type="number" min="1" max="10000" step="1" disabled={locked} value={form.sackSize} onChange={set('sackSize')} />
             <div className="hint">Orders are placed in sacks. Receiving an order adds sacks × this number to stock.</div>
           </div>
         </div>

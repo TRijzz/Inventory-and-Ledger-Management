@@ -23,6 +23,11 @@ const partySchema = new mongoose.Schema(
       validate: { validator: (v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, message: 'Use at most 2 decimal places for the discount' },
     },
     creditDays: { type: Number, default: 30, min: [0, 'Credit days cannot be negative'], max: [365, 'Credit days can be at most 365'], validate: { validator: Number.isInteger, message: 'Credit days must be a whole number' } },
+    paymentPlan: {
+      expectedAmount: { type: Number, default: 0, min: 0 },
+      frequency: { type: String, enum: ['weekly', 'monthly'], default: 'weekly' },
+      startDate: { type: String, match: [/^\d{4}-\d{2}-\d{2}$/, 'Date must look like YYYY-MM-DD'] },
+    },
     active: { type: Boolean, default: true },
   },
   { timestamps: true }
