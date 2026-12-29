@@ -4,10 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useDebounce } from '@/lib/hooks';
-import { Alert, Empty, StatusPill } from '@/components/ui';
+import { Alert, Empty } from '@/components/ui';
 
-// The draft survives a refresh or an accidental tab close, and is cleared once
-// the order is placed.
 const DRAFT_KEY = 'inventory-order-draft-v1';
 const EMPTY_DRAFT = { items: [], note: '' };
 
@@ -15,50 +13,24 @@ function loadDraft() {
   if (typeof window === 'undefined') return EMPTY_DRAFT;
   try {
     const d = JSON.parse(window.localStorage.getItem(DRAFT_KEY) || 'null');
-    if (d && Array.isArray(d.items)) {
-      return {
-        items: d.items.filter((i) => i && i.product && i.name),
-        note: typeof d.note === 'string' ? d.note : '',
-      };
-    }
-  } catch {
-    // ignore a corrupt draft
-  }
-  return EMPTY_DRAFT;
+    return d && Array.isArray(d.items) ? { items: d.items.filter(i => i && i.product), note: d.note || '' } : EMPTY_DRAFT;
+  } catch { return EMPTY_DRAFT; }
 }
 
-const label = (x) => `${x.productId ? `${x.productId} · ` : ''}${x.name}`;
+const label = (x) => `${x.productId} - ${x.name}`;
 
 function fromSuggestion(s) {
-  return {
-    product: s.id,
-    productId: s.productId,
-    name: s.name,
-    company: s.company,
-    stock: s.quantity,
-    sackSize: s.sackSize || s.stackSize || 1,
-    quantity: s.suggestedQuantity,
-  };
+  return { product: s.id, productId: s.productId, name: s.name, stock: s.quantity, quantity: s.suggestedQuantity };
 }
 
 function fromProduct(p) {
-  return {
-    product: p._id,
-    productId: p.productId,
-    name: p.name,
-    company: p.category === 'gem' ? 'Gems' : p.company ? p.company.name : '',
-    stock: p.quantity,
-    sackSize: p.sackSize || p.stackSize || 1,
-    // Same rule the server uses for suggestions: top up to twice the low-stock level, in whole sacks.
-    quantity: Math.max(Math.ceil(Math.max(p.lowStockThreshold * 2 - p.quantity, 1) / (p.sackSize || p.stackSize || 1)), 1),
-  };
+  return { product: p._id, productId: p.productId, name: p.name, stock: p.quantity, quantity: Math.max(Math.ceil(Math.max(p.lowStockThreshold * 2 - p.quantity, 1) / (p.sackSize || 1)), 1) };
 }
 
 export default function NewOrderPage() {
   const router = useRouter();
-  const [initial] = useState(loadDraft);
-  const [items, setItems] = useState(initial.items);
-  const [note, setNote] = useState(initial.note);
+  const [items, setItems] = useState(loadDraft().items);
+  const [note, setNote] = useState(loadDraft().note);
   const [suggestions, setSuggestions] = useState(null);
   const [filter, setFilter] = useState('');
   const [q, setQ] = useState('');
@@ -67,260 +39,115 @@ export default function NewOrderPage() {
   const [busy, setBusy] = useState(false);
   const dq = useDebounce(q);
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ items, note }));
-    } catch {
-      // storage unavailable, the draft just won't persist
-    }
-  }, [items, note]);
+  useEffect(() => { window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ items, note })); }, [items, note]);
 
   useEffect(() => {
-    let cancelled = false;
-    api('/orders/suggestions?limit=30')
-      .then((d) => !cancelled && setSuggestions(d.suggestions))
-      .catch((e) => !cancelled && setError(e.message));
-    return () => {
-      cancelled = true;
-    };
+    api('/orders/suggestions?limit=30').then(d => setSuggestions(d.suggestions)).catch(e => setError(e.message));
   }, []);
 
   useEffect(() => {
-    if (!dq.trim()) return undefined;
-    let cancelled = false;
-    api(`/products?q=${encodeURIComponent(dq.trim())}&limit=8`)
-      .then((d) => !cancelled && setResults(d.items))
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+    if (!dq.trim()) return setResults([]);
+    api(`/products?q=${encodeURIComponent(dq.trim())}&limit=5`).then(d => setResults(d.items));
   }, [dq]);
 
   const inList = useMemo(() => new Set(items.map((i) => i.product)), [items]);
-  const visible = (suggestions || []).filter((s) => !filter || s.category === filter);
-  // Items already on an open order are skipped by "Add all" so nothing is ordered twice by accident.
+  const visible = (suggestions || []).filter((s) => !filter || (filter === 'Gem' ? s.category === 'gem' : s.category !== 'gem'));
   const eligible = visible.filter((s) => !inList.has(s.id) && s.onOrder === 0);
   const stacks = items.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
-  const units = items.reduce((sum, i) => sum + (Number(i.quantity) || 0) * (i.stackSize || 1), 0);
-  const hasSacks = items.some((i) => (i.sackSize || 1) > 1);
 
   const addItem = (entry) => setItems((prev) => (prev.some((i) => i.product === entry.product) ? prev : [...prev, entry]));
   const addAll = () => setItems((prev) => [...prev, ...eligible.map(fromSuggestion)]);
   const setQty = (product, quantity) => setItems((prev) => prev.map((i) => (i.product === product ? { ...i, quantity } : i)));
   const remove = (product) => setItems((prev) => prev.filter((i) => i.product !== product));
-  const clear = () => {
-    setItems([]);
-    setNote('');
-  };
+  const clear = () => { setItems([]); setNote(''); };
 
   async function submit(e) {
     e.preventDefault();
-    setError('');
-    for (const i of items) {
-      const n = Number(i.quantity);
-      if (!Number.isInteger(n) || n < 1) return setError(`Enter a whole number of stacks, 1 or more, for ${label(i)}`);
-    }
     setBusy(true);
     try {
-      const { order } = await api('/orders', {
-        method: 'POST',
-        body: { note: note.trim() || undefined, items: items.map((i) => ({ product: i.product, quantity: Number(i.quantity) })) },
-      });
-      try {
-        window.localStorage.removeItem(DRAFT_KEY);
-      } catch {
-        // ignore
-      }
+      const { order } = await api('/orders', { method: 'POST', body: { note: note.trim() || undefined, items: items.map(i => ({ product: i.product, quantity: Number(i.quantity) })) } });
+      window.localStorage.removeItem(DRAFT_KEY);
       router.push(`/orders/${order._id}`);
-    } catch (err) {
-      setError(err.message);
-      setBusy(false);
-    }
+    } catch (err) { setError(err.message); setBusy(false); }
   }
 
-  const showResults = q.trim().length > 0;
-
   return (
-    <>
+    <div>
       <div className="page-head">
         <div>
           <h1>Create Order</h1>
           <p className="sub">Build a restock list from the low-stock suggestions, or search for any product.</p>
         </div>
-        <Link href="/orders" className="btn btn-ghost">
-          View orders
-        </Link>
+        <Link href="/orders" className="btn btn-ghost">View orders</Link>
       </div>
 
       <Alert>{error}</Alert>
 
-      <div className="order-layout">
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 24, alignItems: 'start' }}>
         <div>
           <section className="card">
             <h2>Add a product</h2>
-            <input
-              type="search"
-              aria-label="Search products to add"
-              placeholder="Search by Product ID or Name"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
-            {showResults && (
-              <ul className="result-list">
-                {results.map((p) => (
-                  <li key={p._id}>
-                    <div>
-                      <strong>{label(p)}</strong>
-                      <div className="muted">
-                        {p.category === 'gem' ? 'Gems' : p.company ? p.company.name : '-'} · {p.quantity} in stock
-                      </div>
-                    </div>
-                    <button type="button" className="btn btn-small" disabled={inList.has(p._id)} onClick={() => addItem(fromProduct(p))}>
-                      {inList.has(p._id) ? 'Added' : 'Add'}
-                    </button>
+            <input placeholder="Search by Product ID or Name" value={q} onChange={(e) => setQ(e.target.value)} />
+            {q.trim() && (
+              <ul style={{ listStyle: 'none', padding: 0 }}>
+                {results.map(p => (
+                  <li key={p._id} className="row-between" style={{ padding: '8px 0', borderTop: '1px solid var(--line)' }}>
+                    {label(p)}
+                    <button type="button" className="btn btn-small" disabled={inList.has(p._id)} onClick={() => addItem(fromProduct(p))}>{inList.has(p._id) ? 'Added' : 'Add'}</button>
                   </li>
                 ))}
-                {results.length === 0 && dq.trim() === q.trim() && <li className="muted">No products found.</li>}
               </ul>
             )}
           </section>
 
-          <form className="card card-flush" onSubmit={submit}>
-            <div className="card-head row-between">
-              <h2>Order list ({items.length})</h2>
-              {items.length > 0 && (
-                <button type="button" className="link-btn" onClick={clear}>
-                  Clear list
-                </button>
-              )}
+          <section className="card">
+            <h2>Suggested to reorder</h2>
+            <p className="sub" style={{ marginBottom: 16 }}>Lowest stock first, matching your dashboard alerts. Suggested quantity tops stock up to twice the low-stock level.</p>
+            <div className="chips" style={{ marginBottom: 16 }}>
+              {[['', 'All'], ['Gem', 'Gem'], ['Non-Gem', 'Non-Gem']].map(([v, t]) => (
+                <button key={v} className={`chip${filter === v ? ' chip-active' : ''}`} onClick={() => setFilter(v)}>{t}</button>
+              ))}
+              <button className="btn btn-small" onClick={addAll} disabled={eligible.length === 0} style={{ marginLeft: 'auto' }}>Add all</button>
             </div>
-
-            {items.length === 0 ? (
-              <Empty>Your order list is empty. Add items from the suggestions or the search above.</Empty>
-            ) : (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Product</th>
-                      <th>Company</th>
-                      <th className="num">In stock</th>
-                      <th className="num">Sack</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {items.map((i) => (
-                      <tr key={i.product}>
-                        <td>{label(i)}</td>
-                        <td className="muted">{i.company || '-'}</td>
-                        <td className="num">{i.stock ?? '-'}</td>
-                        <td className="num">
-                          <input
-                            className="qty-input"
-                            type="number"
-                            min="1"
-                            step="1"
-                            required
-                            aria-label={`Sacks to order for ${i.name}`}
-                            value={i.quantity}
-                            onChange={(e) => setQty(i.product, e.target.value)}
-                          />
-                          {(i.sackSize || 1) > 1 && (
-                            <span className="sub-line">
-                              {i.sackSize} each = {(Number(i.quantity) || 0) * i.sackSize} units
-                            </span>
-                          )}
-                        </td>
-                        <td>
-                          <button type="button" className="link-btn" aria-label={`Remove ${i.name}`} onClick={() => remove(i.product)}>
-                            Remove
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            {suggestions?.map(s => (
+              <div key={s.id} className="row-between" style={{ padding: '12px 0', borderTop: '1px solid var(--line)' }}>
+                <div>
+                  <strong>{label(s)}</strong>
+                  <div className="muted">{s.quantity === 0 ? <span className="pill pill-out">Out of Stock</span> : `${s.quantity} in stock`}</div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                  <span className="muted">Suggest {s.suggestedQuantity} sacks</span>
+                  <button className="btn btn-small" onClick={() => addItem(fromSuggestion(s))} disabled={inList.has(s.id)}>{inList.has(s.id) ? 'Added' : '+ Add'}</button>
+                </div>
               </div>
-            )}
-
-            <div className="order-foot">
-              <div>
-                <label htmlFor="note">Note (optional)</label>
-                <textarea id="note" rows={2} maxLength={500} placeholder="Supplier, delivery date, anything the buyer should know" value={note} onChange={(e) => setNote(e.target.value)} />
-              </div>
-              <div className="order-total">
-                <span>
-                  {items.length} {items.length === 1 ? 'line' : 'lines'}
-                </span>
-                <span>
-                  {stacks} {stacks === 1 ? 'sack' : 'sacks'}
-                  {hasSacks ? ` (${units} units)` : ''}
-                </span>
-              </div>
-              <button className="btn" disabled={busy || items.length === 0}>
-                {busy ? 'Placing order…' : 'Place order'}
-              </button>
-            </div>
-          </form>
+            ))}
+          </section>
         </div>
 
-        <aside>
-          <section className="card card-flush">
-            <div className="card-head">
-              <h2>Suggested to reorder</h2>
-              <p className="sub">Lowest stock first, the same items as your dashboard alerts. The suggested quantity tops stock up to twice the low-stock level.</p>
-              <div className="chips" role="group" aria-label="Filter suggestions">
-                {[
-                  ['', 'All'],
-                  ['gem', 'Gem'],
-                  ['non_gem', 'Non-Gem'],
-                ].map(([value, text]) => (
-                  <button key={value} type="button" className={`chip${filter === value ? ' chip-active' : ''}`} onClick={() => setFilter(value)}>
-                    {text}
-                  </button>
-                ))}
-              </div>
-              <div style={{ marginTop: 12 }}>
-                <button type="button" className="btn btn-small" disabled={eligible.length === 0} onClick={addAll} title="Items already on an open order are skipped">
-                  Add all ({eligible.length})
-                </button>
-              </div>
-            </div>
-
-            {suggestions === null ? (
-              <p className="muted pad">Loading suggestions…</p>
-            ) : visible.length === 0 ? (
-              <Empty>Nothing is low on stock right now.</Empty>
-            ) : (
-              <ul className="suggest-list">
-                {visible.map((s) => (
-                  <li key={s.id} className="suggest-row">
-                    <div>
-                      <strong>{label(s)}</strong>
-                      <div className="muted">
-                        {s.company || '-'} · {s.quantity} in stock
-                      </div>
-                      <div className="suggest-tags">
-                        <StatusPill status={s.status} />
-                        {s.onOrder > 0 && <span className="badge">{s.onOrder} units already on order</span>}
-                      </div>
-                    </div>
-                    <div className="suggest-side">
-                      <span className="muted">
-                        Suggest {s.suggestedQuantity} {s.suggestedQuantity === 1 ? 'sack' : 'sacks'}
-                      </span>
-                      <button type="button" className="btn btn-small" disabled={inList.has(s.id)} onClick={() => addItem(fromSuggestion(s))}>
-                        {inList.has(s.id) ? 'Added' : 'Add'}
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </aside>
+        <form className="card" style={{ position: 'sticky', top: 68 }} onSubmit={submit}>
+          <h2>Order list ({items.length})</h2>
+          {items.length === 0 ? <Empty>Your order list is empty.</Empty> : (
+            <>
+              {items.map(i => (
+                <div key={i.product} className="row-between" style={{ marginBottom: 12 }}>
+                  <div><strong>{label(i)}</strong><div className="muted">{i.stock} in stock</div></div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input type="number" style={{ width: 60 }} value={i.quantity} onChange={(e) => setQty(i.product, e.target.value)} />
+                    <button type="button" className="link-btn" onClick={() => remove(i.product)}>Remove</button>
+                  </div>
+                </div>
+              ))}
+              <button type="button" className="link-btn" onClick={clear}>Clear list</button>
+            </>
+          )}
+          <div style={{ marginTop: 16 }}>
+            <label htmlFor="note">Note (optional)</label>
+            <textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Supplier, delivery date, anything the buyer should know" />
+          </div>
+          <p className="muted">{items.length} lines · {stacks} sacks</p>
+          <button className="btn" disabled={busy || items.length === 0} style={{ width: '100%' }}>{busy ? 'Placing…' : 'Place order'}</button>
+        </form>
       </div>
-    </>
+    </div>
   );
 }
