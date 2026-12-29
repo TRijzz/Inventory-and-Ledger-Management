@@ -2,8 +2,21 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import {
+  LayoutDashboard,
+  Package,
+  Tag,
+  PlusCircle,
+  ListOrdered,
+  ArrowUpCircle,
+  Menu,
+  BookOpen,
+  Settings,
+  LogOut
+} from 'lucide-react';
 import { api } from '@/lib/api';
 import { BRAND } from '@/lib/format';
+import { Button } from '@/components/shared/Button';
 
 const UserContext = createContext(null);
 export const useUser = () => useContext(UserContext);
@@ -13,15 +26,15 @@ const SettingsContext = createContext({ settings: {}, refresh: () => {} });
 export const useSettings = () => useContext(SettingsContext);
 
 const NAV = [
-  { href: '/dashboard', label: 'Dashboard', icon: '▦' },
-  { href: '/inventory', label: 'Inventory', icon: '▣' },
-  { href: '/price-list', label: 'Price List', icon: '$' },
-  { href: '/sales/new', label: 'New Sale', icon: '+', activeWhen: (p) => p === '/sales/new' },
-  { href: '/sales', label: 'Sales', icon: '▤', activeWhen: (p) => p === '/sales' || (p.startsWith('/sales/') && p !== '/sales/new') },
-  { href: '/orders/new', label: 'Create Order', icon: '⇡', activeWhen: (p) => p === '/orders/new' },
-  { href: '/orders', label: 'Orders', icon: '☰', activeWhen: (p) => p === '/orders' || (p.startsWith('/orders/') && p !== '/orders/new') },
-  { href: '/accounts', label: 'Ledger', icon: '≡', managerOnly: true },
-  { href: '/settings', label: 'Settings', icon: '⚙' },
+  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/inventory', label: 'Inventory', icon: Package },
+  { href: '/price-list', label: 'Price List', icon: Tag },
+  { href: '/sales/new', label: 'New Sale', icon: PlusCircle, activeWhen: (p) => p === '/sales/new' },
+  { href: '/sales', label: 'Sales', icon: ListOrdered, activeWhen: (p) => p === '/sales' || (p.startsWith('/sales/') && p !== '/sales/new') },
+  { href: '/orders/new', label: 'Create Order', icon: ArrowUpCircle, activeWhen: (p) => p === '/orders/new' },
+  { href: '/orders', label: 'Orders', icon: Menu, activeWhen: (p) => p === '/orders' || (p.startsWith('/orders/') && p !== '/orders/new') },
+  { href: '/accounts', label: 'Ledger', icon: BookOpen, managerOnly: true },
+  { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
 export default function AppShell({ children }) {
@@ -58,9 +71,9 @@ export default function AppShell({ children }) {
             <strong>{user.displayName}</strong>
             <span>{user.role}</span>
           </div>
-          <button className="btn btn-ghost" onClick={logout}>
+          <Button variant="ghost" size="small" onClick={logout} icon={LogOut}>
             Sign out
-          </button>
+          </Button>
         </div>
       </header>
       <div className="shell">
@@ -69,10 +82,12 @@ export default function AppShell({ children }) {
           <nav>
             {NAV.filter((n) => (!n.adminOnly || user.role === 'Owner') && (!n.managerOnly || user.role !== 'staff')).map((n) => {
               const active = n.activeWhen ? n.activeWhen(pathname) : pathname === n.href || pathname.startsWith(`${n.href}/`);
+              const Icon = n.icon;
+
               if (n.soon) {
                 return (
                   <span key={n.href} className="nav-item nav-disabled" title="Planned for Phase 2">
-                    <span className="nav-icon">{n.icon}</span>
+                    <span className="nav-icon"><Icon size={18} strokeWidth={2} /></span>
                     {n.label}
                     <em className="soon">Soon</em>
                   </span>
@@ -80,7 +95,7 @@ export default function AppShell({ children }) {
               }
               return (
                 <Link key={n.href} href={n.href} className={`nav-item${active ? ' nav-active' : ''}`}>
-                  <span className="nav-icon">{n.icon}</span>
+                  <span className="nav-icon"><Icon size={18} strokeWidth={active ? 2.5 : 2} /></span>
                   {n.label}
                 </Link>
               );

@@ -14,7 +14,13 @@
   --amber: #b45309;
   --red-bg: #fef2f2;
   --red: #b91c1c;
-  --radius: 6px;
+  --radius: 4px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
 }
 
 * {
@@ -73,8 +79,8 @@ h2 {
 
 /* Shell */
 .topbar {
-  background: var(--brand);
-  height: 56px;
+  background: #ffffff;
+  height: 52px;
   padding: 0 20px;
   display: flex;
   align-items: center;
@@ -245,7 +251,7 @@ th {
   text-transform: uppercase;
   color: var(--muted);
   background: #f9fafb;
-  padding: 10px 16px;
+  padding: 6px 12px;
   white-space: nowrap;
   border-bottom: 1px solid var(--line);
   position: sticky;
@@ -254,13 +260,17 @@ th {
 }
 
 td {
-  padding: 10px 16px;
+  padding: 6px 12px;
   border-top: 1px solid var(--line);
   vertical-align: middle;
 }
 
 tbody tr:hover {
   background: #f9fafb;
+}
+
+tbody tr.row-zebra {
+  background: #fafafa;
 }
 
 td.num,
@@ -333,12 +343,12 @@ select,
 textarea {
   width: 100%;
   font: inherit;
-  padding: 8px 12px;
+  padding: 6px 10px;
   border: 1px solid #d1d5db;
   border-radius: var(--radius);
   background: #fff;
   color: var(--ink);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 input:focus,
@@ -442,8 +452,8 @@ input::-ms-clear {
 }
 
 .chip-active {
-  background: var(--brand);
-  border-color: var(--brand);
+  background: var(--cream);
+  border-color: var(--accent);
   font-weight: 600;
   color: var(--ink);
 }
@@ -529,8 +539,8 @@ input::-ms-clear {
 }
 
 .tab-active {
-  background: var(--brand);
-  border-color: var(--brand);
+  background: var(--cream);
+  border-color: var(--accent);
   color: var(--ink);
 }
 
